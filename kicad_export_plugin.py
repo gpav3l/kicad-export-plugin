@@ -245,9 +245,14 @@ class KiCadExportPlugin(pcbnew.ActionPlugin):
             footprint = fp.GetFPID().GetLibItemName().GetChars()
 
             # Read attributes
+            types = "Undefined"
             attrs = fp.GetAttributes()
             if attrs & pcbnew.FP_EXCLUDE_FROM_BOM:
                 continue
+            if attrs & pcbnew.FP_SMD:
+                types = "SMD"
+            elif attrs & pcbnew.FP_THROUGH_HOLE:
+                types = "Through hole"
             # Get description from footprint fields
             description = ""
             try:
@@ -268,16 +273,39 @@ class KiCadExportPlugin(pcbnew.ActionPlugin):
                 except AttributeError:
                     pass  # Field access not available
             
-            key = (val, description, footprint)
+            key = (val, description, footprint, types)
             if key not in components:
                 components[key] = []
             components[key].append(ref)
 
+        def numeric_sort_key(ref):
+            """Sort references by number (e.g., R1, R2, R10 instead of R1, R10, R2)"""
+            # Extract the numeric part for sorting
+            match = re.match(r'([A-Za-z]+)(\d+)', ref)
+            if match:
+                prefix, num = match.groups()
+                return (prefix, int(num))
+            else:
+                # For references without numbers, sort alphabetically
+                return (ref, 0)
+
+        counter = 1
         with open(bom_path, "w", newline="") as f:
-            f.write("References,Value,Description,Footprint,Quantity\n")
-            for (val, description, footprint), refs in sorted(components.items(), key=lambda x: (x[0][0], x[0][1])):
-                refs_str = ", ".join(sorted(refs))
-                f.write(f'"{refs_str}","{val}","{description}","{footprint}",{len(refs)}\n')
+            f.write(",References,Value,Description,Footprint,Quantity,Type\n")
+            
+            # Sort groups by reference value alphabetically (global sort)
+            sorted_groups = sorted(
+                components.items(),
+                key=lambda x: numeric_sort_key(x[1][0]) if x[1] else x[0][0]
+            )
+            
+            for key, refs in sorted_groups:
+                val, description, footprint, types = key
+                # Sort references within each group by number
+                refs_sorted = sorted(refs, key=numeric_sort_key)
+                refs_str = ", ".join(refs_sorted)
+                f.write(f'{counter},"{refs_str}","{val}","{description}","{footprint}",{len(refs)},"{types}"\n')
+                counter += 1
         return True, ""
 
 

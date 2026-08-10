@@ -243,7 +243,11 @@ class KiCadExportPlugin(pcbnew.ActionPlugin):
                 continue
             val = fp.GetValue()
             footprint = fp.GetFPID().GetLibItemName().GetChars()
-            
+
+            # Read attributes
+            attrs = fp.GetAttributes()
+            if attrs & pcbnew.FP_EXCLUDE_FROM_BOM:
+                continue
             # Get description from footprint fields
             description = ""
             try:
@@ -251,13 +255,16 @@ class KiCadExportPlugin(pcbnew.ActionPlugin):
                 for field in fp.GetFields():
                     if field.GetName() == "Description":
                         description = field.GetText()
-                        break
+                    if field.GetName() == "Footprint_bom":
+                        footprint = field.GetText()
             except (AttributeError, TypeError):
                 try:
                     # Fallback: try GetProperties() for older versions
                     props = fp.GetProperties()
                     if props and "Description" in props:
                         description = props["Description"]
+                    if props and "Footprint_bom" in props:
+                        footprint = props["Footprint_bom"]
                 except AttributeError:
                     pass  # Field access not available
             
@@ -267,10 +274,10 @@ class KiCadExportPlugin(pcbnew.ActionPlugin):
             components[key].append(ref)
 
         with open(bom_path, "w", newline="") as f:
-            f.write("Value,Description,Footprint,Quantity,References\n")
+            f.write("References,Value,Description,Footprint,Quantity\n")
             for (val, description, footprint), refs in sorted(components.items(), key=lambda x: (x[0][0], x[0][1])):
                 refs_str = ", ".join(sorted(refs))
-                f.write(f'"{val}","{description}","{footprint}",{len(refs)},"{refs_str}"\n')
+                f.write(f'"{refs_str}","{val}","{description}","{footprint}",{len(refs)}\n')
         return True, ""
 
 

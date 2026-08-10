@@ -92,9 +92,9 @@ class KiCadExportPlugin(pcbnew.ActionPlugin):
 
         all_steps = [
             ("Gerber export", lambda: self._export_gerber(board, os.path.join(output_dir, "gerber"))),
+            ("ODB++ export", lambda: self._export_odb(board, output_dir)),
             ("Drill export", lambda: self._export_drill(board, os.path.join(output_dir, "gerber"))),
-            ("Board2PDF export", lambda: self._export_board2pdf(board_path, output_dir)),
-            ("3D STEP model export", lambda: self._export_3d_model(board, os.path.join(output_dir, "models"))),
+            ("Board2PDF export", lambda: self._export_board2pdf(board_path, output_dir))
         ]
 
         if modifications:
@@ -157,6 +157,22 @@ class KiCadExportPlugin(pcbnew.ActionPlugin):
         return True, ""
 
 
+    def _export_odb(self, board, output_dir):
+            os.makedirs(output_dir, exist_ok=True)
+            board_path = board.GetFileName()
+            board_name = os.path.splitext(os.path.basename(board_path))[0]
+            odb_path = os.path.join(output_dir, board_name + "_odb.zip")
+            cmd = [
+                "kicad-cli", "pcb", "export", "odb",
+                "-o", odb_path,
+                board_path
+            ]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            if result.returncode != 0:
+                return False, result.stderr.strip() or f"exit code {result.returncode}"
+            return True, ""
+
+    
     def _export_drill(self, board, output_dir):
         os.makedirs(output_dir, exist_ok=True)
         board_path = board.GetFileName()
@@ -177,7 +193,7 @@ class KiCadExportPlugin(pcbnew.ActionPlugin):
     def _export_pick_and_place(self, board, output_dir, ignored_components=None):
         board_path = board.GetFileName()
         board_name = os.path.splitext(os.path.basename(board_path))[0]
-        pos_path = os.path.join(output_dir, board_name + ".pos")
+        pos_path = os.path.join(output_dir, board_name + "_pos.csv")
 
         cmd = [
             "kicad-cli", "pcb", "export", "pos",
@@ -227,16 +243,34 @@ class KiCadExportPlugin(pcbnew.ActionPlugin):
                 continue
             val = fp.GetValue()
             footprint = fp.GetFPID().GetLibItemName().GetChars()
-            key = (val, footprint)
+            
+            # Get description from footprint fields
+            description = ""
+            try:
+                # KiCad 7+ uses GetFields()
+                for field in fp.GetFields():
+                    if field.GetName() == "Description":
+                        description = field.GetText()
+                        break
+            except (AttributeError, TypeError):
+                try:
+                    # Fallback: try GetProperties() for older versions
+                    props = fp.GetProperties()
+                    if props and "Description" in props:
+                        description = props["Description"]
+                except AttributeError:
+                    pass  # Field access not available
+            
+            key = (val, description, footprint)
             if key not in components:
                 components[key] = []
             components[key].append(ref)
 
         with open(bom_path, "w", newline="") as f:
-            f.write("Value,Footprint,Quantity,References\n")
-            for (val, footprint), refs in sorted(components.items(), key=lambda x: x[1][0]):
+            f.write("Value,Description,Footprint,Quantity,References\n")
+            for (val, description, footprint), refs in sorted(components.items(), key=lambda x: (x[0][0], x[0][1])):
                 refs_str = ", ".join(sorted(refs))
-                f.write(f'"{val}","{footprint}",{len(refs)},"{refs_str}"\n')
+                f.write(f'"{val}","{description}","{footprint}",{len(refs)},"{refs_str}"\n')
         return True, ""
 
 
@@ -368,25 +402,6 @@ class KiCadExportPlugin(pcbnew.ActionPlugin):
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=120, cwd=output_dir)
         if result.returncode != 0:
             return False, result.stderr.strip() or f"exit code {result.returncode}"
-        return True, ""
-
-
-    def _export_3d_model(self, board, output_dir):
-        os.makedirs(output_dir, exist_ok=True)
-        board_path = board.GetFileName()
-        board_name = os.path.splitext(os.path.basename(board_path))[0]
-        step_path = os.path.join(output_dir, board_name + ".step")
-
-        cmd = [
-            "kicad-cli", "pcb", "export", "step",
-            "--include-soldermask",
-            "--include-silkscreen",
-            "--output", step_path,
-            board_path
-        ]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-        if result.returncode != 0:
-            return False, result.stderr.strip() or result.stdout.strip() or f"exit code {result.returncode}"
         return True, ""
 
 

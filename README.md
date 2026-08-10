@@ -25,11 +25,11 @@ Output directory: `<project>/output/`
 |------|-------------|
 | `gerber/*.gbr` | Gerber files (copper, silk, mask, edge) |
 | `gerber/*.drl` | Excellon drill files |
-| `*.pos` | Pick-and-place CSV |
+| `*_pos.csv` | Pick-and-place CSV |
+| `*_odb.zip` | Zip archive with ODB++ |
 | `*_bom.csv` | Bill of Materials |
 | `*_schematic.pdf` | Schematic PDF |
 | `*_ibom.html` | Interactive BOM (requires plugin) |
-| `models/*.step` | 3D STEP model |
 | `*_board.pdf` | Board fabrication PDF (requires board2pdf) |
 
 ## Modifications
